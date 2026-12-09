@@ -1,9 +1,10 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from fastapi import FastAPI, Depends, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy import select
 from sqlalchemy.orm import Session
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field, ValidationError 
+from .llm import tanya_llm
 
 from .database import get_db
 from .models import Game, Kategori
@@ -29,6 +30,19 @@ class GameIn(BaseModel):
 class GameOut(GameIn):
     model_config = ConfigDict(from_attributes=True)
     id: int
+    
+class SaranIn(BaseModel):
+    judul: str = Field(min_length=3, max_length=120)
+    teknologi: str
+
+class saranKategori(BaseModel):
+    kategori: Literal["Adventure", "Platformer",
+                      "Puzzle", "RPG", "Shooter", "Racing"]
+SISTEM = """Kamu membrikan saran kategori game.
+Pilih satu kategori: Adventure, Platformer, Puzzle, RPG, Shooter, atau Racing.
+Balas HANYA JSON: {"kategori": "..."}.
+jangan menambah fakta."""
+
 @app.get("/")
 def beranda():   
     return {"pesan": "API Koleksi Game berjalan" }
@@ -89,5 +103,14 @@ def hapus(id: int, db: DB):
         status_code=404,
         detail="Game tidak ditemukan")
     
-   
+@app.post("/saran-kategori", response_model= saranKategori)
+async def saran_kategori(m: SaranIn):
+    isi = f"Judul: {m.judul}, Teknologi: {m.teknologi}"
+    jawaban = await tanya_llm(SISTEM, isi)
+    
+    try:
+        return saranKategori.model_validate_json(jawaban)
+    except ValidationError:
+        raise HTTPException(502,
+                            "Jawaban AI tidak sesuai format")
     
